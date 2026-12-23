@@ -147,28 +147,6 @@ def sounds():
 
 
 @section
-def laugh_variants():
-    """Laugh variants"""
-    from kokoro.expressive import VocalSound
-    def pulses(h, vowel, count, end, h_len, v_len, start_pitch, fall):
-        text, dur, pitch = '', [], []
-        for i in range(count):
-            for p in h + vowel:
-                text += p; dur.append(h_len if p == 'h' else v_len); pitch.append(start_pitch - fall * i)
-        return text + end, dur + [1], pitch + [pitch[-1]]
-    for voice in ('af_heart', 'am_michael'):
-        profile = speak._profile(voice)
-        for name, args in {
-            'a': ('h', 'ɑ', 3, '!', 0.9, 0.9, 2, 0), 'b': ('h', 'ɑ', 4, '.', 1.6, 0.6, 4, 1.5), 'c': ('h', 'ʌ', 4, '.', 1.6, 0.6, 4, 1.5),
-            'd': ('h', 'ə', 5, '.', 1.8, 0.7, 5, 1.5), 'e': ('h', 'ˈʌ', 4, '!', 1.4, 0.6, 4, 1.5), 'f': ('h', 'ɛ', 4, '.', 1.6, 0.6, 4, 1.5),
-        }.items():
-            text, duration, pitch = pulses(*args)
-            audio = speak._vocal(VocalSound(text, Prosody(duration=duration, pitch=pitch)), profile)
-            report(f'laugh_{voice}_{name}', audio, 'ha ha ha ha')
-            spectrogram(f'laugh_{voice}_{name}', audio)
-
-
-@section
 def scenes():
     """Scenes, original Kokoro against expressive"""
     for name, text in {

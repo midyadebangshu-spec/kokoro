@@ -85,7 +85,10 @@ class VocalSound:
 
 
 VOCAL_SOUNDS = {
-    'laugh': VocalSound('hˈɑhɑhɑ!', Prosody(duration=0.9, pitch=2.0, pitch_range=1.3), 0.8),
+    # Airy pulses, about five a second, that fall in pitch and die away.
+    'laugh': VocalSound('həhəhəhəhə.', Prosody(
+        duration=[1.8, 0.7] * 5 + [1.0],
+        pitch=[5.0, 5.0, 3.5, 3.5, 2.0, 2.0, 0.5, 0.5, -1.0, -1.0, -1.0]), 0.8),
     'hmm': VocalSound('hˈəm.', Prosody(duration=1.4, pitch=-1.0), 0.7),
 }
 # kind: (seconds, level relative to the speech around it)

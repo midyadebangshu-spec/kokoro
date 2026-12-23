@@ -31,6 +31,11 @@ jobs:
         if: always()
         shell: bash # turns on pipefail, so a failure is not hidden by tee
         run: python examples/expressive_check.py out | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Command line
+        if: always()
+        run: |
+          python -m kokoro --mood calm -t "It was late. [sigh] I finally got home." -o out/cli_expressive.wav
+          python -m kokoro -t "It was late. I finally got home." -o out/cli_default.wav
       - uses: actions/upload-artifact@v4
         if: always()
         with:

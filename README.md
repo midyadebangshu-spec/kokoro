@@ -86,6 +86,48 @@ for i, (gs, ps, audio) in enumerate(generator):
     sf.write(f'{i}.wav', audio, 24000) # save each audio file
 ```
 
+### Expressive speech
+Add breaths, pauses, moods, whispering and small non-verbal sounds. This uses the original weights with no training: it edits the timing and pitch Kokoro predicts before the audio is decoded, and places sounds between words afterwards.
+
+```py
+from kokoro import ExpressivePipeline
+import soundfile as sf
+
+speak = ExpressivePipeline('a')
+audio = speak.render(
+    "[breath] I missed you. [pause:0.6] [whisper]Don't tell anyone I said that.[/whisper] "
+    "[happy]Anyway, how have you been?[/happy]",
+    voice='af_heart',
+)
+sf.write('expressive.wav', audio, 24000)
+```
+
+Or from the command line:
+```bash
+python -m kokoro --expressive --mood calm -t "It was late. [sigh] I finally got home." -o calm.wav
+```
+
+| Tag | Effect |
+|---|---|
+| `[breath]` `[exhale]` `[gasp]` `[sigh]` | Air sounds, matched to the voice. Optional length: `[breath:0.6]` |
+| `[pause]` `[pause:1.2]` | Silence, in seconds (default 0.5) |
+| `[laugh]` `[hmm]` | Spoken by the model in the current voice |
+| `[happy]…[/happy]` | Also `excited`, `sad`, `angry`, `calm`, `serious`, `whisper`, `neutral`. A mood without a closing tag lasts to the end |
+
+Options for `speak(...)` and `speak.render(...)`:
+- `natural=True` also adds breaths and slightly uneven pauses where a speaker would run out of air. Set it to `False` to get only what you tagged.
+- `seed` changes where those breaths fall and how long the pauses last.
+- `mood` sets the mood for the whole text.
+
+Add or adjust moods with your own numbers:
+```py
+from kokoro import ExpressivePipeline, Mood
+speak = ExpressivePipeline('a', moods={'sleepy': Mood(speed=0.8, pitch=-1.5, pitch_range=0.5, volume=-4, pause=1.8)})
+speak.render('[sleepy]Five more minutes.', voice='am_michael')
+```
+
+Moods change speed, pitch, volume and pauses. They do not change the character of the voice, so treat them as tone of delivery rather than acting. `python examples/expressive_check.py out` writes samples of everything and measures them.
+
 ### Windows Installation
 To install espeak-ng on Windows:
 1. Go to [espeak-ng releases](https://github.com/espeak-ng/espeak-ng/releases)
