@@ -22,7 +22,7 @@ dependencies = [
     "loguru",
     "misaki[en]>=0.9.4",
     "numpy",
-    "torch",
+    "torch<2.16", # 2.16 removed torch.jit.script, which misaki's spaCy dependency needs
     "transformers"
 ]
 

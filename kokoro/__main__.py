@@ -5,6 +5,9 @@ python3 -m kokoro --text "The sky above the port was the color of television, tu
 echo "Bom dia mundo, como vão vocês" > text.txt
 python3 -m kokoro -i text.txt -l p --voice pm_alex > audio.wav
 
+Breaths, pauses and moods:
+python3 -m kokoro --expressive --mood calm --text "[breath] I missed you. [whisper]Don't tell anyone.[/whisper]" -o file.wav
+
 Common issues:
 pip not installed: `uv pip install pip`
 (Temporary workaround while https://github.com/explosion/spaCy/issues/13747 is not fixed)
@@ -37,18 +40,23 @@ if TYPE_CHECKING:
 
 
 def generate_audio(
-    text: str, kokoro_language: str, voice: str, speed=1
+    text: str, kokoro_language: str, voice: str, speed=1,
+    expressive: bool = False, mood: str = "neutral", seed: int = 0
 ) -> Generator["KPipeline.Result", None, None]:
     from kokoro import KPipeline
 
     if not voice.startswith(kokoro_language):
         logger.warning(f"Voice {voice} is not made for language {kokoro_language}")
     pipeline = KPipeline(lang_code=kokoro_language)
-    yield from pipeline(text, voice=voice, speed=speed, split_pattern=r"\n+")
+    if expressive:
+        from kokoro import ExpressivePipeline
+        yield from ExpressivePipeline(pipeline)(text, voice=voice, speed=speed, mood=mood, seed=seed)
+    else:
+        yield from pipeline(text, voice=voice, speed=speed, split_pattern=r"\n+")
 
 
 def generate_and_save_audio(
-    output_file: Path, text: str, kokoro_language: str, voice: str, speed=1
+    output_file: Path, text: str, kokoro_language: str, voice: str, speed=1, **expression
 ) -> None:
     with wave.open(str(output_file.resolve()), "wb") as wav_file:
         wav_file.setnchannels(1)  # Mono audio
@@ -56,7 +64,7 @@ def generate_and_save_audio(
         wav_file.setframerate(24000)  # Sample rate
 
         for result in generate_audio(
-            text, kokoro_language=kokoro_language, voice=voice, speed=speed
+            text, kokoro_language=kokoro_language, voice=voice, speed=speed, **expression
         ):
             logger.debug(result.phonemes)
             if result.audio is None:
@@ -107,6 +115,22 @@ def main() -> None:
         help="Speech speed",
     )
     parser.add_argument(
+        "-e",
+        "--expressive",
+        action="store_true",
+        help="Add breaths and pauses, and read tags such as [breath] or [whisper]...[/whisper]",
+    )
+    parser.add_argument(
+        "--mood",
+        help="Mood for the whole text, e.g. calm, sad, excited (implies --expressive)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Vary where breaths fall and how long pauses last (with --expressive)",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Print DEBUG messages to console",
@@ -141,6 +165,9 @@ def main() -> None:
         kokoro_language=lang,
         voice=args.voice,
         speed=args.speed,
+        expressive=args.expressive or args.mood is not None,
+        mood=args.mood or "neutral",
+        seed=args.seed,
     )
 
 

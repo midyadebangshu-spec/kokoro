@@ -21,3 +21,5 @@ logger.disable("kokoro")
 
 from .model import KModel
 from .pipeline import KPipeline
+from .expressive import ExpressivePipeline, Mood
+from .prosody import Prosody
