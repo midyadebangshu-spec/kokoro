@@ -10,7 +10,7 @@ import re
 import numpy as np
 import torch
 
-from .breath import breath, spectral_envelope
+from .air import breath, spectral_envelope, whisper
 from .markup import Event, Speech, parse
 from .model import KModel
 from .pipeline import KPipeline
@@ -26,25 +26,32 @@ CALIBRATION = 'hˌɑ hˌʌ hˌə hˌɑ hˌʌ.'
 
 @dataclass(frozen=True)
 class Mood:
-    """How a stretch of speech is delivered. See `Prosody` for pitch, energy
-    and voicing; `speed` above 1 is faster and `pause` scales punctuation."""
+    """How a stretch of speech is delivered.
+
+    speed:       above 1 is faster
+    pitch:       shift in semitones
+    pitch_range: above 1 is more animated, below 1 is flatter
+    volume:      change in dB
+    pause:       multiplier on the pauses at punctuation
+    whisper:     speak without voice
+    """
     speed: float = 1.0
     pitch: float = 0.0
     pitch_range: float = 1.0
-    energy: float = 0.0
-    voicing: float = 1.0
+    volume: float = 0.0
     pause: float = 1.0
+    whisper: bool = False
 
 
 MOODS: Dict[str, Mood] = {
     'neutral': Mood(),
-    'happy': Mood(speed=1.06, pitch=1.2, pitch_range=1.3),
-    'excited': Mood(speed=1.14, pitch=2.0, pitch_range=1.5, energy=0.3, pause=0.8),
-    'sad': Mood(speed=0.86, pitch=-1.2, pitch_range=0.6, energy=-0.4, pause=1.4),
-    'angry': Mood(speed=1.05, pitch=-0.5, pitch_range=1.35, energy=0.5, pause=0.8),
-    'calm': Mood(speed=0.92, pitch=-0.5, pitch_range=0.8, energy=-0.2, pause=1.3),
+    'happy': Mood(speed=1.06, pitch=1.2, pitch_range=1.3, volume=1),
+    'excited': Mood(speed=1.14, pitch=2.0, pitch_range=1.5, volume=2.5, pause=0.8),
+    'sad': Mood(speed=0.86, pitch=-1.2, pitch_range=0.6, volume=-3, pause=1.4),
+    'angry': Mood(speed=1.08, pitch=-0.5, pitch_range=1.4, volume=4, pause=0.7),
+    'calm': Mood(speed=0.92, pitch=-0.5, pitch_range=0.8, volume=-1.5, pause=1.3),
     'serious': Mood(speed=0.94, pitch=-1.0, pitch_range=0.75, pause=1.2),
-    'whisper': Mood(speed=0.92, voicing=0.0, pause=1.2),
+    'whisper': Mood(speed=0.92, volume=-5, pause=1.2, whisper=True),
 }
 
 
@@ -80,10 +87,10 @@ class VocalSound:
 VOCAL_SOUNDS = {
     'laugh': VocalSound('hˈɑhɑhɑ!', Prosody(duration=0.9, pitch=2.0, pitch_range=1.3), 0.8),
     'hmm': VocalSound('hˈəm.', Prosody(duration=1.4, pitch=-1.0), 0.7),
-    'sigh': VocalSound('hˈɑ.', Prosody(duration=2.0, pitch=-3.0, energy=-0.6), 0.5),
 }
 # kind: (seconds, level relative to the speech around it)
-BREATHS = {'breath': (0.42, 0.09), 'exhale': (0.6, 0.08), 'gasp': (0.26, 0.2)}
+BREATHS = {'breath': (0.42, 0.1), 'exhale': (0.6, 0.09), 'gasp': (0.26, 0.22)}
+LEADS_INTO_SPEECH = ('breath', 'gasp')
 
 
 @dataclass
@@ -99,6 +106,8 @@ class ExpressivePipeline:
 
     With `natural=True`, breaths and slightly uneven pauses are also placed
     automatically where a speaker would run out of air.
+
+    Results carry the model's `pred_dur`, which does not count inserted sounds.
     """
 
     def __init__(self, pipeline: Union[KPipeline, str] = 'a', moods: Optional[Dict[str, Mood]] = None):
@@ -172,8 +181,10 @@ class ExpressivePipeline:
         output = self.pipeline.model(
             phonemes, profile.pack[len(phonemes) - 1], speed, return_output=True,
             prosody=self._prosody(phonemes, [self.moods[m] for m in moods]))
-        audio, edges = output.audio.numpy(), phoneme_edges(output.pred_dur.numpy())
-        inserts = [Insert(cut_point(audio, phonemes, edges, at), self._sound(event, profile, rng))
+        edges = phoneme_edges(output.pred_dur.numpy())
+        audio = self._deliver(output.audio.numpy(), edges, [self.moods[m] for m in moods], rng)
+        inserts = [Insert(cut_point(audio, phonemes, edges, at, 0.8 if event.kind in LEADS_INTO_SPEECH else 0.5),
+                          self._sound(event, profile, rng))
                    for at, event in events]
         if natural:
             taken = {at for at, _ in events}
@@ -187,8 +198,29 @@ class ExpressivePipeline:
             duration=[(m.pause if p in punctuation else 1) / m.speed for p, m in zip(phonemes, moods)],
             pitch=[m.pitch for m in moods],
             pitch_range=[m.pitch_range for m in moods],
-            energy=[m.energy for m in moods],
-            voicing=[m.voicing for m in moods])
+            voicing=[0.0 if m.whisper else 1.0 for m in moods])
+
+    @staticmethod
+    def _deliver(audio: np.ndarray, edges: np.ndarray, moods: List[Mood], rng) -> np.ndarray:
+        """Apply the parts of a mood that act on sound rather than on prosody."""
+        def curve(values: List[float]) -> np.ndarray:
+            # One value per phoneme, gliding over 20 ms at each change.
+            middles = (edges[:-1] + edges[1:]) / 2
+            knots, heights = [middles[0]], [values[0]]
+            for i in range(1, len(values)):
+                if values[i] != values[i - 1]:
+                    knots += [edges[i] - SAMPLE_RATE // 100, edges[i] + SAMPLE_RATE // 100]
+                    heights += [values[i - 1], values[i]]
+            return np.interp(np.arange(len(audio)), knots, heights)
+
+        if any(m.whisper for m in moods):
+            whispered = curve([float(m.whisper) for m in moods])
+            audio = audio * (1 - whispered) + whisper(audio, rng) * whispered
+        if any(m.volume for m in moods):
+            audio = audio * 10 ** (curve([m.volume for m in moods]) / 20)
+            peak = np.abs(audio).max()
+            audio = audio * min(1, 0.98 / peak) if peak else audio
+        return audio.astype(np.float32)
 
     def _natural_inserts(self, audio, phonemes, edges, taken, profile, rng) -> List[Insert]:
         """Breathe at sentence ends, or at a clause if the sentence is long."""
@@ -206,13 +238,13 @@ class ExpressivePipeline:
                 seconds = rng.uniform(0.32, 0.5) if ends_sentence else rng.uniform(0.2, 0.3)
                 sound = np.concatenate([silence(rng.uniform(0.05, 0.15)),
                                         self._breath('breath', profile, rng, seconds) * rng.uniform(0.6, 1),
-                                        silence(rng.uniform(0.02, 0.06))])
-                last_breath = now
+                                        silence(rng.uniform(0.0, 0.03))])
+                position, last_breath = 0.8, now
             elif ends_sentence:
-                sound = silence(rng.uniform(0.05, 0.25))
+                sound, position = silence(rng.uniform(0.05, 0.25)), 0.5
             else:
                 continue
-            inserts.append(Insert(cut_point(audio, phonemes, edges, at), sound))
+            inserts.append(Insert(cut_point(audio, phonemes, edges, at, position), sound))
         return inserts
 
     def _sound(self, event: Event, profile: VoiceProfile, rng) -> np.ndarray:
@@ -220,11 +252,13 @@ class ExpressivePipeline:
             return silence(event.seconds if event.seconds is not None else 0.5)
         if event.kind in BREATHS:
             sound = self._breath(event.kind, profile, rng, event.seconds)
+        elif event.kind == 'sigh':
+            seconds = event.seconds or 1.4
+            sound = np.concatenate([self._breath('breath', profile, rng, seconds * 0.35), silence(0.05),
+                                    self._breath('exhale', profile, rng, seconds * 0.65) * 2])
         else:
             sound = self._vocal(VOCAL_SOUNDS[event.kind], profile)
-            if event.kind == 'sigh':
-                sound = np.concatenate([self._breath('breath', profile, rng), silence(0.04), sound])
-        return np.concatenate([silence(0.08), sound, silence(0.08)])
+        return np.concatenate([silence(0.08), sound, silence(0.02 if event.kind in LEADS_INTO_SPEECH else 0.08)])
 
     def _breath(self, kind: str, profile: VoiceProfile, rng, seconds: Optional[float] = None) -> np.ndarray:
         default_seconds, loudness = BREATHS[kind]

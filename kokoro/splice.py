@@ -25,8 +25,9 @@ def phoneme_edges(pred_dur: np.ndarray) -> np.ndarray:
     return np.cumsum(pred_dur)[:-1] * SAMPLES_PER_FRAME
 
 
-def cut_point(audio: np.ndarray, phonemes: str, edges: np.ndarray, index: int) -> int:
-    """Quietest sample in the gap that surrounds phoneme `index`.
+def cut_point(audio: np.ndarray, phonemes: str, edges: np.ndarray, index: int, position: float = 0.5) -> int:
+    """Quietest sample in the gap that surrounds phoneme `index`. If silence
+    fills part of the gap, `position` picks a point from its start (0) to its end (1).
 
     Predicted boundaries are approximate, so cutting exactly on one can clip a
     word. Searching the surrounding punctuation and spaces avoids that.
@@ -42,9 +43,9 @@ def cut_point(audio: np.ndarray, phonemes: str, edges: np.ndarray, index: int) -
     if stop - start <= window:
         return min((start + stop) // 2, len(audio))
     power = np.convolve(audio[start:stop] ** 2, np.ones(window) / window, mode='valid')
-    # Near-silent stretches tie on tiny numerical noise; take their middle.
+    # Near-silent stretches tie on tiny numerical noise.
     quiet = np.flatnonzero(power <= max(power.min() * 2, 1e-7))
-    return start + int(quiet[len(quiet) // 2]) + window // 2
+    return start + int(quiet[int((len(quiet) - 1) * position)]) + window // 2
 
 
 def insert_audio(audio: np.ndarray, inserts: List[Insert], fade_ms: float = 8) -> np.ndarray:

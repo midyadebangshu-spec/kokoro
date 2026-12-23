@@ -25,9 +25,11 @@ class Prosody:
     pitch:       shift in semitones
     pitch_range: multiplier on pitch movement around the speaker's median
                  (0 = monotone, 1 = unchanged, >1 = more animated)
-    energy:      offset added to the predicted energy curve
+    energy:      offset added to the predicted energy curve; a subtle effect,
+                 about half a dB per unit
     voicing:     1 = normal voice, 0 = whisper (pitch removed, so the decoder
-                 is driven by its noise source instead of its harmonic source)
+                 is driven by its noise source instead of its harmonic source).
+                 Some buzz remains; `air.whisper` removes it.
     """
     duration: PerPhoneme = 1.0
     pitch: PerPhoneme = 0.0

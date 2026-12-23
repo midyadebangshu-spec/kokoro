@@ -83,3 +83,12 @@ def test_long_text_keeps_every_word_and_event(speak):
 def test_unknown_mood_lists_the_choices(speak):
     with pytest.raises(ValueError, match='whisper'):
         speak.render('hi', 'v', mood='hapy')
+
+
+def test_volume_and_whisper_stay_inside_their_span(speak):
+    plain = speak.render('one two six', 'v', natural=False)
+    mixed = speak.render('one [whisper]two[/whisper] six', 'v', natural=False)
+    phoneme = FRAMES * 600
+    assert np.allclose(plain[:phoneme * 3], mixed[:phoneme * 3])       # "one"
+    assert np.allclose(plain[phoneme * 9:], mixed[phoneme * 9:])       # "six"
+    assert not np.allclose(plain[phoneme * 5:phoneme * 8], mixed[phoneme * 5:phoneme * 8], atol=0.01)
